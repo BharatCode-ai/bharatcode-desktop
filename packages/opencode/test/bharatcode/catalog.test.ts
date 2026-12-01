@@ -118,7 +118,7 @@ describe("BharatCode public catalog", () => {
       retriable: false,
     })
     expect(BharatCodeCatalog.modelUnavailableReason(failure)).toBe(
-      "BharatCode App is only available to Pro subscribers. If you're a student, please sign in with your student email id instead or reach out at help@bharatcode.ai to verify your student status. BharatCode Chat is free for all users, visit chat.bharatcode.ai.",
+      "Coding access requires BharatCode Lite, Pro or verified student status. Students: verify your college email at https://bharatcode.ai/account#student-email-title, then refresh Account status and retry. Already subscribed? Check that you signed in with the right account.",
     )
   })
 
@@ -194,6 +194,7 @@ describe("BharatCode public catalog", () => {
     expect(models.map((model) => model.id)).toEqual([valid.id])
     expect(BharatCodeCatalog.toV2Model(models[0])).toMatchObject({
       id: valid.id,
+      family: valid.id,
       capabilities: { tools: false },
       limit: { context: 256_000, output: 32_000 },
     })
@@ -318,6 +319,7 @@ describe("BharatCode public catalog", () => {
     })
     expect(BharatCodeCatalog.toV2Model(futureChat)).toMatchObject({
       id: "bharatcode:future-text-coder",
+      family: "bharatcode:future-text-coder",
       limit: { context: 128_000, output: 16_000 },
     })
 

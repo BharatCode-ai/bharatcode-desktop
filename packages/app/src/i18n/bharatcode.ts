@@ -1,6 +1,9 @@
 // Product-specific copy uses English fallback until translations are reviewed.
 // Kept separate from upstream's positional native-menu translation arrays.
 export const BHARATCODE_NATIVE_ENGLISH = {
+  "desktop.menu.aboutProduct": "About {{product}}",
+  "desktop.menu.hideProduct": "Hide {{product}}",
+  "desktop.menu.quitProduct": "Quit {{product}}",
   "desktop.support.error.export": "Could not save the support bundle. Please try again.",
   "desktop.chatImport.interrupted": "Interrupted before chat import",
   "desktop.chatImport.previousError": "Previous request failed",
@@ -29,6 +32,21 @@ import { MOBILE_ENGLISH } from "./mobile"
 export const BHARATCODE_ENGLISH = {
   ...MOBILE_ENGLISH,
   ...BHARATCODE_NATIVE_ENGLISH,
+  "settings.browse.title": "Connect browser",
+  "settings.browse.description": "Let your BharatCode agent work in tabs you open for it or explicitly share.",
+  "settings.browse.instructions":
+    "If BharatCode Browse is already installed, open its settings and enter the pairing code below, then select Check connection here. Otherwise, install BharatCode Browse from the Chrome Web Store when available. While store review is pending, open your Chromium browser’s extensions page, enable Developer mode, and choose Load unpacked. Select the extension folder below, then open the extension’s settings and enter the code. The code expires in 10 minutes.",
+  "settings.browse.folder": "Extension folder",
+  "settings.browse.code": "Pairing code",
+  "settings.browse.reveal": "Show extension folder",
+  "settings.browse.check": "Check connection",
+  "settings.browse.newCode": "Generate a new code",
+  "settings.browse.working": "Checking browser connection…",
+  "settings.browse.connected": "Browser connected. Your local BharatCode agents can now use BharatCode Browse.",
+  "settings.browse.unavailable": "This Desktop build does not include the BharatCode Browse extension and relay.",
+  "settings.browse.waiting": "The browser has not connected yet. Enter the code in the extension, then check again.",
+  "settings.browse.failed": "Browser setup failed. Try connecting again.",
+  "settings.browse.conflict": "The bharatcode-browse MCP name is already in use. Review that entry before connecting.",
   "settings.support.title": "Support bundle",
   "settings.support.export": "Export support bundle",
   "settings.support.description":
@@ -110,6 +128,9 @@ export const BHARATCODE_ENGLISH = {
   "session.goal.error": "Could not confirm the goal update. Check your connection, then try again.",
   "model.recovery.checking": "Checking…",
   "model.recovery.retry": "Retry connection",
+  "model.recovery.verifyStudent": "Verify student email",
+  "model.recovery.afterVerification":
+    "Sign in on the website with the same college email and verify its code. Then choose Refresh status in Desktop Settings > Account and retry your message.",
   "model.recovery.restored": "Connection restored. Send your message again when ready.",
   "model.recovery.unavailable": "Models are still unavailable. Check Account settings or retry.",
   "model.recovery.signInIncomplete": "Sign-in has not completed. Try again.",
