@@ -5,8 +5,8 @@ import { isolated } from "./environment"
 import { createHash } from "node:crypto"
 import { mkdtemp, rename } from "node:fs/promises"
 
-// Start the system browser from the original Windows profile. The service's
-// isolated LOCALAPPDATA would create a separate Chrome profile beside its DB.
+// Start the system browser from the original user profile. Service HOME
+// and LOCALAPPDATA belong only to the isolated preview.
 function browser(message: unknown) {
   if (!message || typeof message !== "object" || !("authorize" in message) || typeof message.authorize !== "string")
     return
@@ -39,6 +39,11 @@ async function digest(file: string) {
 // register its protocol, install its CLI or invoke Launch Services by app id.
 async function native(root: string) {
   const dir = path.dirname(process.execPath)
+  // The signed Mac launcher is a background app. The native window has
+  // its own nested bundle, icon, Dock entry and single-instance identity.
+  if (process.platform === "darwin" && dir.endsWith(".app/Contents/Helpers")) {
+    return path.join(dir, "BharatCode Rust Preview.app/Contents/MacOS/bharatcode-desktop")
+  }
   const binary = path.join(dir, process.platform === "win32" ? "bharatcode-desktop.exe" : "bharatcode-desktop")
   if (process.platform !== "darwin" || (await Bun.file(binary).exists())) return binary
   const archive = path.join(dir, "opencode-desktop-mac-arm64.zip")

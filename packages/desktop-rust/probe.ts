@@ -65,7 +65,14 @@ try {
   if (process.env.BC_NATIVE_TEST) {
     smoke = true
     const app = Bun.spawn([process.env.BC_NATIVE_TEST, "--server", url], {
-      env: { ...isolated(root), OPENCODE_SERVER_PASSWORD: password, OPENCODE_NO_LOCAL_SERVER: "1" },
+      env: {
+        ...isolated(root),
+        OPENCODE_SERVER_PASSWORD: password,
+        OPENCODE_NO_LOCAL_SERVER: "1",
+        // Headless Mac runners may lack a Metal device. Test only; never
+        // override renderer selection in the distributed application.
+        ...(process.platform === "darwin" && process.env.CI ? { RUNE_CPU_FIRST: "only" } : {}),
+      },
       cwd: root,
       stdout: "ignore",
       stderr: "ignore",

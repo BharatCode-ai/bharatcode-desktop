@@ -1,0 +1,89 @@
+name: Rust preview Mac package
+on:
+  push:
+    branches: [rust-desktop]
+    paths:
+      - .github/workflows/rust-preview-mac.yml
+      - packages/desktop-rust/**
+
+permissions:
+  contents: read
+  actions: read
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+jobs:
+  preview:
+    if: github.repository == 'BharatCode-ai/bharatcode-desktop' && contains(github.event.head_commit.message, '[mac-preview]')
+    runs-on: macos-26
+    timeout-minutes: 25
+    outputs:
+      hash: ${{ steps.stage.outputs.hash }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Require unchanged Rust inputs
+        run: |
+          test "$(git rev-parse HEAD:packages/desktop-rust/build.ts)" = 336482427e08474b179368f8898b19ffb462c381
+          test "$(git rev-parse HEAD:packages/desktop-rust/src)" = e0b7ade0ee31edea97277779ccf20cb7e3bc88a1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51755591941
+          name: native-macos-arm64
+          path: ${{ runner.temp }}/native
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-flags: --frozen-lockfile
+      - name: Assemble isolated Apple Silicon preview
+        run: bash packages/desktop-rust/macos/package.sh
+      - name: Test OAuth, native window, imported and new chats
+        working-directory: packages/desktop-rust
+        env:
+          BC_PACKAGED_TEST: ${{ runner.temp }}/BharatCode Rust Preview.app/Contents/Helpers/BharatCode-Preview
+          BC_NATIVE_TEST: ${{ runner.temp }}/BharatCode Rust Preview.app/Contents/Helpers/BharatCode Rust Preview.app/Contents/MacOS/bharatcode-desktop
+        run: |
+          bun test bridge.test.ts profile.test.ts events.test.ts packaged-auth.test.ts
+          "$BC_PACKAGED_TEST" --check
+      - name: Record tested bytes
+        id: stage
+        run: |
+          cd "$RUNNER_TEMP"
+          COPYFILE_DISABLE=1 tar czf preview.tgz 'BharatCode Rust Preview.app'
+          echo "hash=$(shasum -a 256 preview.tgz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: preview-stage-${{ github.run_id }}
+          path: ${{ runner.temp }}/preview.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  sign:
+    needs: preview
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          sparse-checkout: packages/desktop-rust/macos
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: preview-stage-${{ github.run_id }}
+          path: ${{ runner.temp }}/incoming
+      - name: Developer ID, notarization and Gatekeeper
+        env:
+          BUILD_HASH: ${{ needs.preview.outputs.hash }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_KEY_CONTENT: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash packages/desktop-rust/macos/sign.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BharatCode-Rust-Preview-Mac-arm64
+          path: ${{ runner.temp }}/BharatCode-Rust-Preview-Mac-arm64.zip
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
