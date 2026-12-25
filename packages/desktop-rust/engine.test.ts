@@ -190,6 +190,21 @@ test.skipIf(!executable)(
   "a real agent waits for approval and recovers from a transport failure without repeating a completed tool",
   async () =>
     fixture(async ({ root, project }) => {
+      // The regular CLI's per-project settings must not reconfigure the
+      // preview's provider, attach an external integration or allow a tool.
+      const local = {
+        model: "other/location",
+        permission: { bash: "allow", shell: "allow" },
+        provider: {
+          other: {
+            name: "Other",
+            npm: "@ai-sdk/openai-compatible",
+            options: { baseURL: "http://127.0.0.1:1/v1", apiKey: "mock" },
+            models: { location: { name: "Other" } },
+          },
+        },
+      }
+      await writeFile(path.join(project, "opencode.json"), JSON.stringify(local))
       const turns: string[] = []
       const send: Generate = async (body) => {
         if (!JSON.parse(body).tools) return response("Test")
@@ -227,6 +242,14 @@ test.skipIf(!executable)(
         const req = api(engine)
         const { data: s } = await req("session", { title: "Smoke", model, location: { directory: project } })
         const route = "session/" + s.id
+        const entries = (
+          await eventually(
+            () => req("model?location[directory]=" + encodeURIComponent(project)),
+            (v) => v.data.length > 0,
+          )
+        ).data
+        expect(entries.length).toBe(models.length)
+        expect(entries.every((m: { providerID: string }) => m.providerID === "bharatcode")).toBe(true)
         await req(route + "/prompt", { text: "Run sample" })
         const pending = await eventually(
           () => req(route + "/permission"),

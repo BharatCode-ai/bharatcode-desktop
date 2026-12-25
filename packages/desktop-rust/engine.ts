@@ -173,6 +173,16 @@ export async function startEngine(options: EngineOptions): Promise<Engine> {
   await mkdir(workspace, { mode: 0o700, recursive: true })
   if ((await lstat(workspace)).isSymbolicLink() || (await realpath(workspace)) !== workspace)
     throw new Error("Unsafe preview workspace")
+  // Disabling model downloads alone still loads the baked-in snapshot while
+  // per-location policy is initializing. Supply an explicit empty discovery
+  // source so the first non-empty update can only be our managed catalog.
+  const discovery = path.join(root, "builtin-models.json")
+  await writeFile(discovery, "{}", { mode: 0o600, flag: "wx" }).catch((e: NodeJS.ErrnoException) => {
+    if (e.code !== "EEXIST") throw e
+  })
+  const file = await lstat(discovery)
+  if (!file.isFile() || file.size !== 2 || (await Bun.file(discovery).text()) !== "{}")
+    throw new Error("Unsafe preview model source")
   const endpoint = gateway(models, options.send, record)
   const password = randomBytes(32).toString("hex")
   const portFile = path.join(root, "desktop-port")
@@ -184,6 +194,7 @@ export async function startEngine(options: EngineOptions): Promise<Engine> {
       env: {
         ...desktopEnv(root),
         OPENCODE_SERVER_PASSWORD: password,
+        OPENCODE_MODELS_PATH: discovery,
         OPENCODE_DB: options.database ?? path.join(root, "bharatcode.db"),
         OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...configuration(models, endpoint), ...options.integrations }),
       },
