@@ -406,6 +406,7 @@ test.skipIf(!executable || !process.env.BC_NATIVE_TEST)(
       await importHistory(file, opts)
       const engine = await startEngine(opts)
       const seen = new Set<string>()
+      const monitoring = new AbortController()
       const auth = "Basic " + Buffer.from("opencode:" + engine.password).toString("base64")
       const monitor = Bun.serve({
         hostname: "127.0.0.1",
@@ -424,12 +425,14 @@ test.skipIf(!executable || !process.env.BC_NATIVE_TEST)(
           const res = await engine.request(url.pathname + url.search, {
             headers,
             method: req.method,
-            signal: req.signal,
+            signal: AbortSignal.any([req.signal, monitoring.signal]),
             body: ["GET", "HEAD"].includes(req.method) ? undefined : await req.arrayBuffer(),
           })
           if (res.ok && req.method === "GET" && res.headers.get("content-type")?.includes("application/json"))
             seen.add(url.pathname)
-          return new Response(res.body, { status: res.status, headers: res.headers })
+          // Preserve the response owner. In Bun 1.3, rewrapping the body of
+          // a live SSE fetch can leave Bun.serve waiting after both ends exit.
+          return res
         },
         error() {
           return new Response(null, { status: 502 })
@@ -454,13 +457,23 @@ test.skipIf(!executable || !process.env.BC_NATIVE_TEST)(
             await Bun.sleep(150)
           expect(app.exitCode).toBeNull()
           for (const route of paths) expect([...seen]).toContain("/api/" + route)
+          console.log("Native preview received the project, model list, sessions and imported messages.")
         } finally {
           if (app.exitCode === null) app.kill()
           await app.exited
+          console.log("Closed the disposable native window.")
         }
       } finally {
-        await monitor.stop(true)
-        await engine.stop()
+        // A forwarded /api/event stream never ends by itself. Close its
+        // upstream before awaiting the observer's outstanding responses.
+        monitoring.abort()
+        try {
+          await engine.stop()
+          console.log("Closed the test backend.")
+        } finally {
+          await monitor.stop(true)
+          console.log("Closed the test observer.")
+        }
       }
     }),
   60000,
