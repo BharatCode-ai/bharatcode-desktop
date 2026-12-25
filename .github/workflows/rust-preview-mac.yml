@@ -60,6 +60,12 @@ jobs:
           retention-days: 1
   sign:
     needs: preview
+    # Signing-only retry for the exact bundle that passed all Apple Silicon
+    # tests in run 51767521270. Never sign an arbitrary artifact by ID.
+    if: >-
+      !cancelled() && github.repository == 'BharatCode-ai/bharatcode-desktop' &&
+      (needs.preview.result == 'success' ||
+       (needs.preview.result == 'skipped' && contains(github.event.head_commit.message, '[mac-sign-e9fcd6c382]')))
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -68,12 +74,20 @@ jobs:
           persist-credentials: false
           sparse-checkout: packages/desktop-rust/macos
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.preview.result == 'success'
         with:
           name: preview-stage-${{ github.run_id }}
           path: ${{ runner.temp }}/incoming
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.preview.result == 'skipped'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51767521270
+          name: preview-stage-51767521270
+          path: ${{ runner.temp }}/incoming
       - name: Developer ID, notarization and Gatekeeper
         env:
-          BUILD_HASH: ${{ needs.preview.outputs.hash }}
+          BUILD_HASH: ${{ needs.preview.result == 'skipped' && 'db1d45da79b176ae513cc7ab932f535190420c9cbf7a7b159e14f4a8f4e8dac1' || needs.preview.outputs.hash }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_KEY_CONTENT: ${{ secrets.APPLE_API_KEY }}

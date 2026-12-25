@@ -43,9 +43,13 @@ security import signing.p12 -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/co
 unset CSC_KEY_PASSWORD
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 unset password
+# codesign resolves identities through the user search list on macOS 26.
+# This is a fresh hosted signing VM; only expose its temporary keychain.
+security list-keychains -d user -s "$keychain"
 identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application:/ {print $2; exit}')"
 test -n "$identity"
-sign=(codesign --force --timestamp --sign "$identity" --keychain "$keychain" --options runtime)
+security find-identity -v -p codesigning | grep -F "$identity" >/dev/null
+sign=(codesign --force --timestamp --sign "$identity" --options runtime)
 "${sign[@]}" "$native"
 "${sign[@]}" --entitlements "$GITHUB_WORKSPACE/packages/desktop-rust/macos/Runtime.plist" --identifier ai.bharatcode.desktop.preview.runtime "$helper/BharatCode-Preview"
 "${sign[@]}" "$app"
