@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
 import { projectLegacy } from "./legacy"
-import { lstat, mkdir, mkdtemp, realpath } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, realpath, rename } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
 import { StoragePaths } from "../core/src/storage-paths"
@@ -42,15 +42,72 @@ export async function snapshot(source: string, parent: string) {
   } finally {
     db.close()
   }
-  const copy = new Database(database, { readonly: true })
+  const copy = new Database(database, { readwrite: true })
   try {
     if (copy.query("PRAGMA quick_check").values()[0]?.[0] !== "ok") throw new Error("Invalid preview database")
     copy.query("SELECT id,worktree FROM project LIMIT 0").all()
     copy.query("SELECT id,project_id,directory FROM session LIMIT 0").all()
     copy.query("SELECT id,session_id,data FROM session_message LIMIT 0").all()
+    // Leave stable credentials, grants, and unsent inputs behind. New prompts
+    // must not wake queues copied from another process.
+    copy.exec("PRAGMA secure_delete=ON")
+    const exists = copy.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
+    copy.transaction(() => {
+      for (const table of [
+        "account_state",
+        "account",
+        "control_account",
+        "credential",
+        "permission",
+        "session_share",
+      ]) {
+        if (exists.get(table)) copy.exec("DELETE FROM " + table)
+      }
+      if (exists.get("session_input")) copy.exec("DELETE FROM session_input WHERE promoted_seq IS NULL")
+      if (copy.query("SELECT 1 FROM pragma_table_info('session') WHERE name='permission'").get())
+        copy.exec("UPDATE session SET permission=NULL,share_url=NULL")
+    })()
   } finally {
     copy.close()
   }
   projectLegacy(database)
   return { root, database }
+}
+
+export type Choice = { providerID: string; id: string; variants?: { id: string }[] }
+
+export function reconcile(database: string, models: Choice[]) {
+  const db = new Database(database, { readwrite: true })
+  try {
+    const update = db.query("UPDATE session SET model=? WHERE id=?")
+    db.transaction(() => {
+      for (const [id, json] of db.query("SELECT id,model FROM session WHERE model IS NOT NULL").values()) {
+        const saved = JSON.parse(String(json))
+        const model = models.find((m) => m.providerID === saved?.providerID && m.id === saved?.id)
+        if (!model) update.run(null, id)
+        else if (saved.variant && saved.variant !== "default" && !model.variants?.some((v) => v.id === saved.variant))
+          update.run(JSON.stringify({ providerID: model.providerID, id: model.id }), id)
+      }
+    })()
+  } finally {
+    db.close()
+  }
+}
+
+// Publish the entire profile only after a successful import. Never overwrite
+// preview conversations with a fresh copy on a later launch.
+export async function persistent(source: string, parent: string) {
+  await mkdir(parent, { recursive: true, mode: 0o700 })
+  if ((await lstat(parent)).isSymbolicLink()) throw new Error("Unsafe preview root")
+  const root = path.join(await realpath(parent), "desktop-v1")
+  const stat = await lstat(root, { throwIfNoEntry: false })
+  if (stat) {
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Unsafe preview profile")
+    return root
+  }
+  const staged = (await lstat(source, { throwIfNoEntry: false }))
+    ? (await snapshot(source, parent)).root
+    : await privateRoot(parent)
+  await rename(staged, root)
+  return root
 }

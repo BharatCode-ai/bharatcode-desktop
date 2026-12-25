@@ -1,10 +1,31 @@
 # BharatCode Rust Desktop preview
 
-Local development only. Not an installer or an update. The native Rune window uses
+Internal preview only. Not an installer or an update. The native Rune window uses
 OpenCode v2.6.1 (commit pinned in build.ts). Git exports just Desktop and its license;
 the generated entry point retains the upstream allocators and calls our Rust launch
 guard before running the client. The server is the BharatCode 1.15.52 TypeScript
-server from this tree. No installed CLI, updater, or shared listening port is used.
+server from this tree. No installed CLI, updater, or shared model service is used.
+
+## Portable preview
+
+See PREVIEW.txt for launch instructions. Build the native binary as below, then
+run `bun run bundle.ts OUT bun-windows-x64` or `bun run bundle.ts OUT bun-darwin-arm64`
+on the matching host with Bun 1.3.14. Copy the native binary, platform starter,
+instructions and licenses into OUT. Keep the Mac starter executable. For the
+portable Mac fallback, include the intact opencode-desktop-mac-arm64.zip from
+upstream v2.6.1 instead of the custom binary. The launcher checks hashes, extracts
+privately with ditto and verifies codesign; the nested CLI stays dormant.
+
+The first launch takes a one-time SQLite snapshot. Subsequent launches reuse it.
+No stable auth.json is copied. Imported DB credentials, grants, sharing links and
+pending inputs are stripped; original files and history remain in stable. The
+launcher uses the shipped PKCE flow with the registered loopback callback, not
+the installed app's protocol handler. Use --logout to clear the preview login.
+--check uses an empty profile to verify server and public model discovery.
+--verify imports/reuses the private preview and samples chats with GET requests,
+without authenticating or sending message contents to a provider.
+
+## Developer-only blank and read-only modes
 
 Install the workspace's frozen Bun dependencies first. Use a short, local build path
 outside the checkout with Git, tar, rustup (1.99.1), and native build tools. From
@@ -39,7 +60,9 @@ $env:BC_NATIVE_TEST='G:\BharatCode-Rust-1217\target\debug\bharatcode-desktop.exe
 bun test bridge.test.ts
 ```
 
-Tests use a temporary SQLite database and fake OAuth record. Native smoke asserts
+Tests use temporary SQLite databases, a local OAuth issuer and streaming model.
+They check callback state, PKCE, refresh, durable prompt retries, context and SSE.
+Do not sign in concurrently with the tests (port 27182). Native smoke asserts
 actual JSON requests, not visual fidelity. Before rollout: verify installed sign-in,
 token refresh and sign-out with a test account; resolve V2 settings, plugins, VCS
 and Browse integration; test writable chat continuity, mixed histories, attachments,

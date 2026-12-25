@@ -1,0 +1,72 @@
+import path from "node:path"
+import { homedir } from "node:os"
+import { desktop, persistent, privateRoot } from "./profile"
+import { isolated } from "./environment"
+import { createHash } from "node:crypto"
+import { mkdtemp, rename } from "node:fs/promises"
+
+async function digest(file: string) {
+  const hash = createHash("sha256")
+  for await (const chunk of Bun.file(file).stream()) hash.update(chunk)
+  return hash.digest("hex")
+}
+
+// A portable Mac kit can also use the pinned, intact upstream app. Never
+// register its protocol, install its CLI or invoke Launch Services by app id.
+async function native(root: string) {
+  const dir = path.dirname(process.execPath)
+  const binary = path.join(dir, process.platform === "win32" ? "bharatcode-desktop.exe" : "bharatcode-desktop")
+  if (process.platform !== "darwin" || (await Bun.file(binary).exists())) return binary
+  const archive = path.join(dir, "opencode-desktop-mac-arm64.zip")
+  const app = path.join(root, "runtime-2.6.1", "OpenCode.app")
+  const executable = path.join(app, "Contents/MacOS/OpenCode")
+  if (!(await Bun.file(executable).exists())) {
+    if ((await digest(archive)) !== "c57c9782a9c0f821322e77701e46e04f411a01bfb9ab607aab8f4fd1df2f68d9")
+      throw new Error("Unsafe preview runtime archive")
+    const temp = await mkdtemp(path.join(root, "extract-"))
+    if (Bun.spawnSync(["/usr/bin/ditto", "-x", "-k", archive, temp]).exitCode !== 0)
+      throw new Error("Extract the whole preview archive.")
+    await rename(temp, path.dirname(app))
+  }
+  if (
+    (await digest(executable)) !== "5b4f3b095e18869cdc7874708077d4dd7f918db445fc98d696403d76f42b4228" ||
+    Bun.spawnSync(["/usr/bin/codesign", "--verify", "--deep", "--strict", app]).exitCode !== 0
+  )
+    throw new Error("Unsafe preview runtime signature")
+  return executable
+}
+
+async function main() {
+  const [arg] = process.argv.slice(2)
+  if (arg === "--service") {
+    process.argv.splice(2, 1)
+    await import("./service")
+    return
+  }
+  const mode = arg === "--check" ? "check" : arg === "--logout" ? "logout" : arg === "--verify" ? "verify" : "preview"
+  const parent = path.join(homedir(), ".bharatcode-rust-preview")
+  const root = mode === "check" ? await privateRoot(parent) : await persistent(desktop().database, parent)
+  const binary = mode === "preview" ? await native(root) : process.execPath
+  if (!(await Bun.file(binary).exists())) throw new Error("Extract the whole preview archive.")
+  const child = Bun.spawn([process.execPath, "--service", binary, mode], {
+    cwd: root,
+    env: isolated(root),
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  process.exit(await child.exited)
+}
+
+try {
+  await main()
+} catch (error) {
+  const message = error instanceof Error ? error.message : ""
+  console.error(
+    /^(Unsafe preview|Cannot load BharatCode|Extract the whole|BharatCode sign-in|Account check unavailable|Could not open the preview)/.test(
+      message,
+    )
+      ? message
+      : "BharatCode Preview could not start. Close other preview windows, check your network and retry.",
+  )
+  process.exit(1)
+}

@@ -24,6 +24,7 @@ export function isolated(root: string, database?: string, inheritProfile = false
     TEMP: root,
     TMP: root,
     OPENCODE_CLIENT: "desktop",
+    BHARATCODE_PRODUCT_POLICY: "shipped",
     BHARATCODE_CHANNEL: "prod",
     OPENCODE_DISABLE_AUTOUPDATE: "1",
     OPENCODE_DISABLE_MODELS_FETCH: "1",

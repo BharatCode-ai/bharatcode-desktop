@@ -1,0 +1,24 @@
+BharatCode Rust Desktop — internal preview (not an update)
+
+1. Fully extract the outer ZIP. Leave any inner ZIP in place.
+2. Windows x64: double-click Start BharatCode.cmd.
+   Apple Silicon: double-click Start BharatCode.command.
+   The launcher is not signed for distribution. If your device blocks it,
+   do not disable OS security. This build is not for general distribution.
+3. Sign in to BharatCode in the browser within three minutes. If the login
+   expires, start the preview again. Do not run CLI sign-in at the same time.
+4. Open an existing folder/chat, select a current BharatCode model and try a
+   text follow-up. Folder paths refer to REAL projects. Use a harmless prompt.
+   If a folder isn't shown, open the same folder from the project picker.
+
+First use copies this machine's stable Desktop database into
+~/.bharatcode-rust-preview/desktop-v1. Windows and Mac histories are separate.
+No write-back or sync. Subsequent launches keep the preview's own messages
+and login. To sign out, close the app and run BharatCode-Preview.exe --logout
+on Windows or ./BharatCode-Preview --logout on Mac from this folder.
+
+Use only the starter above. The Mac portable build includes the pinned
+OpenCode 2.6.1 Rust app; its window may say OpenCode. The bundled upstream
+CLI isn't used or installed. The preview does not update the installed CLI.
+Legacy tool results and attachments are shown as labels; no tools replayed.
+This is a chat preview; don't rely on Browse, plugins or settings parity.

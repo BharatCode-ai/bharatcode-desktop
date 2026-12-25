@@ -62,7 +62,15 @@ test("saved OAuth + 1.15.52 history through private Desktop API", async () => {
       timeout: 40000,
     })
     expect(await child.exited).toBe(0)
+    const conversation = Bun.spawn([process.execPath, path.join(import.meta.dir, "conversation.ts")], {
+      cwd: home,
+      env: isolated(copy.root, copy.database),
+      stderr: "inherit",
+      stdout: "inherit",
+      timeout: 45000,
+    })
+    expect(await conversation.exited).toBe(0)
   } finally {
     await rm(home, { recursive: true, force: true })
   }
-}, 60000)
+}, 100000)

@@ -76,12 +76,33 @@ export async function bridge(historyOnly = false, observe?: (req: Request, res: 
     if (!/^\/api\/(session|location|model|agent|command|provider|event|health)(\/|$)/.test(url.pathname)) {
       return Response.json({ message: "Not available in BharatCode Rust Preview" }, { status: 404 })
     }
-    const response = await app.fetch(req)
+    const response = await forward(req, url.pathname)
     if (response.headers.get("content-type")?.startsWith("text/html")) {
       await response.body?.cancel()
       return new Response(null, { status: 404 })
     }
     return response
+  }
+  async function forward(req: Request, pathname: string) {
+    if (req.method !== "POST" || !/^\/api\/session\/[^/]+\/prompt$/.test(pathname)) return app.fetch(req)
+    // Rune 2.6 sends a flat prompt. The pinned BC server expects PromptInput
+    // nested under prompt; keep the native id for retry deduplication.
+    const value = await req.json().catch(() => undefined)
+    if (!value || typeof value.text !== "string" || value.skills?.length || value.metadata?.secrets?.length)
+      return Response.json(
+        { message: "Unsupported preview prompt. Send text without skills or secrets." },
+        { status: 400 },
+      )
+    const { id, delivery, text, files, agents } = value
+    const headers = new Headers(req.headers)
+    headers.delete("content-length")
+    headers.set("content-type", "application/json")
+    return app.request(req.url, {
+      method: "POST",
+      headers,
+      signal: req.signal,
+      body: JSON.stringify({ id, delivery, prompt: { text, files, agents } }),
+    })
   }
   const listener = Bun.serve({
     hostname: "127.0.0.1",

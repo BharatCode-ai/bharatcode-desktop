@@ -21,8 +21,10 @@ export function projectLegacy(copy: string) {
     )
     db.transaction(() => {
       for (const [session] of sessions) {
-        let seq = 0
-        for (const [id, created, updated, json] of messages.values(session)) {
+        const rows = messages.values(session)
+        // Imported messages precede every durable V2 event, including sequence zero.
+        let seq = -rows.length
+        for (const [id, created, updated, json] of rows) {
           const message = JSON.parse(String(json))
           const text = parts
             .values(session, id)
@@ -45,7 +47,7 @@ export function projectLegacy(copy: string) {
                 model: { id: message.modelID ?? "legacy", providerID: message.providerID ?? "bharatcode" },
                 content: [{ id: "text-" + id, type: "text", text }],
               }
-          add.run(id, session, user ? "user" : "assistant", ++seq, created, updated, JSON.stringify(data))
+          add.run(id, session, user ? "user" : "assistant", seq++, created, updated, JSON.stringify(data))
         }
       }
     })()
