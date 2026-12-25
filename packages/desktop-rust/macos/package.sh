@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 test "$(uname -s)" = Darwin
 test "$(uname -m)" = arm64
-test "$(bun --version)" = 1.3.14
+test "$(bun --version)" = 1.5.0
 : "${RUNNER_TEMP:?}"
 input="$RUNNER_TEMP/native/native.tgz"
 app="$RUNNER_TEMP/BharatCode Rust Preview.app"

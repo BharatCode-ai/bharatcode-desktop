@@ -36,6 +36,11 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           install-flags: --frozen-lockfile
+      # Leave the workspace/CLI install pinned. Only the isolated Desktop
+      # bootstrap and its tests need Bun's fixed streaming shutdown behavior.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.5.0"
       - name: Assemble isolated Apple Silicon preview
         run: bash packages/desktop-rust/macos/package.sh
       - name: Test OAuth, native window, imported and new chats

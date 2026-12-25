@@ -793,6 +793,51 @@ test.skipIf(!executable)(
 )
 
 test.skipIf(!executable)(
+  "the preview can quit after cancelling a streamed HTTP response mid-answer",
+  async () => {
+    let cancelled = false
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      fetch(request) {
+        const body = new ReadableStream<Uint8Array>({
+          start(writer) {
+            writer.enqueue(new TextEncoder().encode("data: partial\n\n"))
+            request.signal.addEventListener(
+              "abort",
+              () => {
+                cancelled = true
+              },
+              { once: true },
+            )
+          },
+          cancel() {
+            cancelled = true
+          },
+        })
+        return new Response(body, { headers: { "content-type": "text/event-stream" } })
+      },
+    })
+    const server = gateway(models, (_, signal) => fetch("http://127.0.0.1:" + upstream.port, { signal }))
+    try {
+      const res = await fetch(server.baseURL + "/chat/completions", {
+        method: "POST",
+        headers: { authorization: "Bearer " + server.key },
+        body: JSON.stringify({ model: model.id, messages: [] }),
+      })
+      const reader = res.body!.getReader()
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("partial")
+      await reader.cancel()
+      expect(await eventually(async () => cancelled, Boolean)).toBe(true)
+    } finally {
+      await Promise.all([server.listener.stop(true), upstream.stop(true)])
+    }
+  },
+  15000,
+)
+
+test.skipIf(!executable)(
   "Stop reaches the in-flight generation without replaying a turn",
   async () =>
     fixture(async ({ root, project }) => {

@@ -96,8 +96,10 @@ they are **not** the preview launch path.
 The branch-only native workflow builds with the pinned Rust toolchain.
 The opt-in `[mac-preview]` package workflow requires the pinned native run,
 source tree hashes and archive/binary digests. It builds the accessory app,
-backend and Browse, then tests the ad hoc signed app with the vendor-pinned
-Bun 1.3.14. A separate signing job verifies the tested bytes, signs with
+backend and Browse. The workspace install uses its pinned Bun; packaging
+and testing use standalone Bun 1.5.0 on both platforms so an interrupted
+stream cannot wedge the older runtime during teardown. A separate signing
+job verifies the tested bytes, signs with
 Developer ID, notarizes, staples and checks Gatekeeper. Only the final
 `BharatCode-Rust-Preview-Mac-arm64` artifact is for testing. Neither job
 publishes a stable release. No Intel or Linux preview is produced here.

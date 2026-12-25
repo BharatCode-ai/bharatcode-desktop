@@ -3,10 +3,10 @@ import { digest } from "./pins"
 const [folder, target] = process.argv.slice(2)
 if (!folder || (target !== "bun-windows-x64" && target !== "bun-darwin-arm64"))
   throw new Error("Specify output folder and target")
-// The Windows 1.3.14 runtime can expire spawnSync's timeout against time
-// spent idle *before* launching the credential helper. Never ship that runtime.
-if (target === "bun-windows-x64" && Bun.version !== "1.5.0")
-  throw new Error("Bundle the Windows preview with Bun 1.5.0 (standalone binary; leave the workspace pin alone).")
+// 1.3.14 can hang closing a cancelled streaming proxy, and on Windows
+// may count earlier idle time against the credential helper's timeout.
+if (Bun.version !== "1.5.0")
+  throw new Error("Bundle the preview with Bun 1.5.0 (standalone binary; leave the workspace pin alone).")
 const result = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "preview.ts")],
   tsconfig: path.join(import.meta.dir, "../opencode/tsconfig.json"),
