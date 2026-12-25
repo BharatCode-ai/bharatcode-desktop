@@ -1,106 +1,103 @@
-# BharatCode Rust Desktop preview
+# BharatCode Rust Desktop 0.2.0 — private preview
 
-Internal preview only. Not an installer or an update. The native Rune window uses
-OpenCode v2.6.1 (commit pinned in build.ts). Git exports just Desktop and its license;
-the generated entry point retains the upstream allocators and calls our Rust launch
-guard before running the client. The server is the BharatCode 1.15.52 TypeScript
-server from this tree. No installed CLI, updater, or shared model service is used.
+See [PREVIEW.txt](PREVIEW.txt) for launch, sign-in and testing instructions.
+This is a side-by-side preview on `rust-desktop`. It has its own app identity,
+profile, backend and Browse relay. No release, updater feed, shell association,
+system CLI, stable profile or CLI installation is replaced.
 
-## Apple Silicon preview
+## Stack
 
-On macOS 13 or later, extract the GitHub Actions artifact, then extract the
-inner ZIP on the Mac. Open **BharatCode Rust Preview.app** directly. There is
-no need to replace BharatCode in Applications or install a CLI. Complete the
-browser login if prompted. Close the preview and hold Option while opening it
-to choose a different account. The account must have coding access.
+- `build.ts` checks the upstream v2.6.1 commit before extracting the complete
+  Rust Desktop workspace and license. `native.ts` stages the BharatCode overlay
+  (account, Marketplace, Browse, dictation, log export, branding, no CLI install)
+  and refuses ambiguous upstream edits. The real Rune window uses the upstream
+  launch path, with Office enabled, behind a local-only startup guard.
+- `assets.ts` stages the matching official v2.6.1 server from a digest-pinned
+  archive and builds Browse from Desktop's pinned source. The server is the
+  upstream TypeScript engine packaged as a private executable running
+  `serve --stdio`, **not** a Rust rewrite of the server. It runs only as a child
+  of the preview. The installed CLI and the old partial bridge are not used.
+- `preview.ts` checks the adjacent binaries on Windows and the signed bundle on
+  macOS. It owns browser launch; `service.ts` holds an exclusive preview lock,
+  handles sign-in, one-time import and the lifetime of the window and backend.
+  `engine.ts` starts a fresh, authenticated loopback service, rejects an unexpected
+  version, anonymous access or an incomplete catalog, and never joins another
+  service listening on a previously used port.
+- `gateway.ts` uses the shipped BharatCode catalog and account code. The backend
+  sees a per-launch proxy key, not a BharatCode access or refresh token. The proxy
+  accepts only catalog model IDs and a fixed chat-completions route. No inherited
+  providers or shell credentials are supplied. The server and terminal share a
+  preview home. This is **not a filesystem sandbox**; tool operations on the
+  selected project can change real files. Treat permissions accordingly.
+- `preferences.ts` exposes authenticated, app-only account and integration
+  controls. Marketplace and Browse changes apply on restart. Dictation uses
+  audio held in memory and sends it after explicit Stop. Export Logs adds
+  `bharatcode-backend.json` with a bounded list of event types, times and
+  HTTP statuses, never request bodies or credentials.
 
-Use the Mac's own history for the test. A first launch copies the stable
-profile; if you ran an earlier Rust preview, it reopens that copy. Windows
-history does not sync. Check a harmless prompt in a new chat, quit, reopen
-that chat, and ask a follow-up. Also check an imported chat and confirm the
-composer returns to Send. Do not remove the profile to troubleshoot a launch.
+## Data boundaries
 
-`rust-preview-mac.yml` is branch-only and opt-in via `[mac-preview]` in
-the commit subject. It reuses a pinned native build when its Rust inputs match,
-tests the packaged login and native reads against disposable fixtures, then
-signs and notarizes the verified bundle in a clean job. Update the native run
-and hashes after a Rust source change or artifact expiry. Do not use the
-intermediate tarball as the test download. Neither job publishes a release.
+`~/.bharatcode-rust-preview/desktop-v1` keeps the original preview login and
+chat snapshot. A first-time preview signs in via PKCE. The stable Desktop
+refresh token is never copied, rotated, logged out or linked to this preview.
+A cancelled account switch leaves the previous credential intact. Switching
+accounts doesn't switch the local chat store. Do not share the profile.
 
-## Portable preview
+`history.ts` imports into a staged v2 database through the real session import
+endpoint. Both existing sources are read-only, including committed WAL state.
+Only the first import reconciles stable with the earlier preview: matching
+turns are deduplicated, a longer continuation wins and divergent versions
+are retained as separate chats. Legacy message parts take precedence over
+old display projections. Existing local project folders and names, parents,
+archived chats, inline attachments, tool results and paused/completed goals
+are retained. External references aren't dereferenced. Interrupted tools are
+marked interrupted, not executed. No grants, credentials, scheduled work,
+startup commands or pending inputs are imported.
 
-See PREVIEW.txt for launch instructions. Build the native binary as below, then
-run `bun run bundle.ts OUT bun-windows-x64` or `bun run bundle.ts OUT bun-darwin-arm64`
-on the matching host. Use a standalone Bun 1.5.0 binary for the Windows bundle
-(1.3.14 can time out a credential read immediately after idling). Leave the
-workspace, CLI and Mac build on 1.3.14. Copy the native binary, platform starter,
-instructions and licenses into OUT. On Windows, include both Start BharatCode.cmd
-and Switch BharatCode account.cmd. Keep the Mac starter executable. For the
-portable Mac fallback, include the intact opencode-desktop-mac-arm64.zip from
-upstream v2.6.1 instead of the custom binary. The launcher checks hashes, extracts
-privately with ditto and verifies codesign; the nested CLI stays dormant.
+The destination is published as `desktop-v1/desktop-v2/bharatcode.db` only
+after checking message identity/order, foreign keys, database integrity and
+an empty inbox. A failed copy does not replace a working one. Subsequent
+launches never re-import. Stable and preview don't sync on the same device
+or between devices. `--check` runs against a disposable empty profile;
+`--verify` imports/reuses the preview and reads a sample without sending chats.
 
-The first launch takes a one-time SQLite snapshot. Subsequent launches reuse it.
-No stable auth.json is copied. Imported DB credentials, grants, sharing links and
-pending inputs are stripped; original files and history remain in stable. The
-launcher uses the shipped PKCE flow with the registered loopback callback, not
-the installed app's protocol handler. Use --logout to clear the preview login or
---switch-account to replace it only after successfully verifying the next account.
---check uses an empty profile to verify server and public model discovery.
---verify imports/reuses the private preview and samples chats with GET requests,
-without authenticating or sending message contents to a provider.
+## Local builds
 
-## Developer-only blank and read-only modes
-
-Install the workspace's frozen Bun dependencies first. Use a short, local build path
-outside the checkout with Git, tar, rustup (1.99.1), and native build tools. From
-packages/desktop-rust on Windows:
-
-```powershell
-bun run build.ts G:\BharatCode-Rust-1217
-bun run launch.ts G:\BharatCode-Rust-1217
-```
-
-The default run creates a new blank profile. To inspect a snapshot instead, close
-stable first and run `bun run launch.ts G:\BharatCode-Rust-1217 --history`.
-This is **not** a sandbox: the history server uses the existing Desktop environment,
-including config, OAuth store and locks. It does not copy tokens or import a separate
-CLI profile. The native app has its own root and only receives a per-run local server
-password. The history bridge rejects non-GET requests. Database writes and migrations
-target the copy. Previews retain sensitive snapshots under ~/.bharatcode-rust-preview;
-do not upload or commit them. Each run is independent; there is no write-back.
-
-Older V1-only sessions receive a display index in the snapshot. Text is displayed;
-files and tools are represented by labels, not executed. Original message and part
-records remain intact. Sessions with an existing V2 projection are not reindexed.
-
-## Checks
+Start with the workspace's frozen Bun install. Build in a short path outside
+the checkout with Git, tar, rustup (1.99.1), native build tools, Node, npm and
+curl. From this folder on Windows x64 (use a standalone Bun 1.5.0 here; the
+older Windows Bun can time out a credential read after idling):
 
 ```powershell
-rustc +1.99.1 --edition 2024 --test src/preview.rs -o G:\BharatCode-Rust-1217\preview-test.exe
-G:\BharatCode-Rust-1217\preview-test.exe
-Push-Location ../opencode
-bun typecheck -p ../desktop-rust/tsconfig.check.json
-Pop-Location
-# Set this to the Windows launcher produced by bundle.ts; without it
-# packaged-auth.test.ts is skipped. Run this with the standalone Windows Bun.
-$env:BC_PACKAGED_TEST='G:\BharatCode-Rust-1217\win\BharatCode-Preview.exe'
-bun test bridge.test.ts profile.test.ts events.test.ts packaged-auth.test.ts
-# Optional: also open then close only the synthetic test window
-$env:BC_NATIVE_TEST='G:\BharatCode-Rust-1217\target\debug\bharatcode-desktop.exe'
-bun test bridge.test.ts
+$base = 'G:\BharatCode-Rust-Preview'
+$out = Join-Path $base 'BharatCode-Rust-Preview-Windows-x64'
+bun run build.ts $base
+New-Item -ItemType Directory -Path $out
+Copy-Item -LiteralPath "$base\target\debug\bharatcode-desktop.exe" -Destination $out
+Copy-Item -LiteralPath (Get-ChildItem "$base\src-*\LICENSE" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName -Destination "$out\LICENSE-OpenCode"
+bun run assets.ts $out $out "$base\inputs"
+bun run bundle.ts $out bun-windows-x64
+$env:BC_ENGINE_TEST = "$out\bharatcode-server.exe"
+$env:BC_NATIVE_TEST = "$out\bharatcode-desktop.exe"
+$env:BC_PACKAGED_TEST = "$out\BharatCode-Preview.exe"
+bun test engine.test.ts profile.test.ts packaged-auth.test.ts events.test.ts bridge.test.ts
+bun run archive-windows.ts $out
 ```
 
-Tests use temporary SQLite databases, a local OAuth issuer and streaming model.
-They check callback state, PKCE, delayed OAuth completion, account switching,
-refresh, durable prompt retries, imported context and scratch chats. The local
-bridge translates legacy session events to Rune prompt, inbox and execution
-events. It observes coordinator activity until idle without resuming work;
-tests cover multi-step replies, split UTF-8, idle reader cancellation, malformed
-events, early failure and platform-specific subscription recovery text in history.
-Do not sign in concurrently with the tests (port 27182). Native smoke asserts
-actual JSON requests, not visual fidelity. Before rollout: verify installed sign-in,
-token refresh and sign-out with a test account; resolve V2 settings, plugins, VCS
-and Browse integration; test writable chat continuity, mixed histories, attachments,
-tool cancellation and upgrades/rollback on Windows, macOS and Linux. Stable packaging,
-signing, updater feeds and CLI are deliberately outside this preview.
+The native smoke opens disposable windows. Do not run concurrent sign-in
+during packaged tests (loopback port 27182). Run the workspace TypeScript
+check from `../opencode`: `bun typecheck -p ../desktop-rust/tsconfig.check.json`.
+Tests with BC_*_TEST paths unset are skipped. `launch.ts`, `comparison.ts`,
+`bridge.ts` and the old probe remain developer-only 1.x comparison fixtures;
+they are **not** the preview launch path.
+
+## Apple Silicon
+
+The branch-only native workflow builds with the pinned Rust toolchain.
+The opt-in `[mac-preview]` package workflow requires the pinned native run,
+source tree hashes and archive/binary digests. It builds the accessory app,
+backend and Browse, then tests the ad hoc signed app with the vendor-pinned
+Bun 1.3.14. A separate signing job verifies the tested bytes, signs with
+Developer ID, notarizes, staples and checks Gatekeeper. Only the final
+`BharatCode-Rust-Preview-Mac-arm64` artifact is for testing. Neither job
+publishes a stable release. No Intel or Linux preview is produced here.

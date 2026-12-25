@@ -17,7 +17,7 @@ const parent = path.join(homedir(), ".bharatcode-rust-preview")
 const root = history ? (await snapshot(desktop().database, parent)).root : await privateRoot(parent)
 console.log(history ? "Read-only Desktop history snapshot:" : "Isolated blank profile:", root)
 const service = Bun.spawn(
-  [process.execPath, path.join(import.meta.dir, "service.ts"), binary, history ? "history" : "blank"],
+  [process.execPath, path.join(import.meta.dir, "comparison.ts"), binary, history ? "history" : "blank"],
   {
     cwd: root,
     env: isolated(root, undefined, history),

@@ -1,4 +1,5 @@
 import path from "node:path"
+import { digest } from "./pins"
 const [folder, target] = process.argv.slice(2)
 if (!folder || (target !== "bun-windows-x64" && target !== "bun-darwin-arm64"))
   throw new Error("Specify output folder and target")
@@ -24,6 +25,12 @@ const result = await Bun.build({
     execArgv: ["--use-system-ca", "--"],
   },
   define: {
+    PREVIEW_WINDOW_DIGEST: JSON.stringify(
+      target === "bun-windows-x64" ? await digest(path.resolve(folder, "bharatcode-desktop.exe")) : "",
+    ),
+    PREVIEW_BROWSE_DIGEST: JSON.stringify(
+      target === "bun-windows-x64" ? await digest(path.resolve(folder, "browse.exe")) : "",
+    ),
     OPENCODE_VERSION: JSON.stringify("1.15.52-preview"),
     OPENCODE_CHANNEL: JSON.stringify("prod"),
     OPENCODE_MODELS_DEV: "{}",

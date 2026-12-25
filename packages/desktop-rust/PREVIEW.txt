@@ -1,30 +1,46 @@
-BharatCode Rust Desktop — internal preview (not an update)
+BharatCode Rust Desktop 0.2.0 — internal preview
 
-1. Fully extract the outer ZIP. Leave any inner ZIP in place.
-2. Windows x64: double-click Start BharatCode.cmd.
-   Apple Silicon: double-click Start BharatCode.command.
-   The launcher is not signed for distribution. If your device blocks it,
-   do not disable OS security. This build is not for general distribution.
-3. Sign in to BharatCode in the browser within three minutes. If the login
-   expires, start the preview again. Do not run CLI sign-in at the same time.
-4. Open an existing folder/chat, select a current BharatCode model and try a
-   text follow-up. Folder paths refer to REAL projects. Use a harmless prompt.
-   If a folder isn't shown, open the same folder from the project picker.
+Run alongside stable. Do NOT replace the stable app or install a CLI.
 
-First use copies this machine's stable Desktop database into
-~/.bharatcode-rust-preview/desktop-v1. Windows and Mac histories are separate.
-No write-back or sync. Subsequent launches keep the preview's own messages
-and login. To sign out, close the app and run BharatCode-Preview.exe --logout
-on Windows or ./BharatCode-Preview --logout on Mac from this folder.
-To choose another BharatCode account, close the preview and double-click
-Switch BharatCode account.cmd (Windows), or run ./BharatCode-Preview
---switch-account (Mac). Cancelling leaves the current login intact. Switching
-replaces the preview login after verification and keeps the same local chats.
-Only switch between your own accounts; the preview profile is not shared-user
-storage. A signed-in account still needs coding access to send messages.
+Windows x64: extract the entire ZIP to a folder you own. Open Start
+BharatCode.cmd. Keep the console open while using the preview. The Windows
+build is unsigned. Do not turn off OS security if your device blocks it.
 
-Use only the starter above. The Mac portable build includes the pinned
-OpenCode 2.6.1 Rust app; its window may say OpenCode. The bundled upstream
-CLI isn't used or installed. The preview does not update the installed CLI.
-Legacy tool results and attachments are shown as labels; no tools replayed.
-This is a chat preview; don't rely on Browse, plugins or settings parity.
+Mac (Apple Silicon): if you downloaded a GitHub Actions artifact, extract
+the outer ZIP and then the inner Mac ZIP on your Mac. Open BharatCode Rust
+Preview.app. Leave BharatCode in Applications alone.
+
+Sign in through your browser if asked. Finish within three minutes; don't
+start a CLI sign-in at the same time. The earlier preview's saved login
+is reused when valid. Stable's login is not copied or revoked. If you only
+used stable before, sign in once to the preview. A coding plan or eligible
+student access is still required to send prompts.
+
+On first launch the new backend imports local chats and projects from
+stable and the previous preview. This may take a while. The source files
+stay in place. A chat continued differently in both appears twice, once
+with "(Stable)" in its title. There is no cross-device sync or write-back.
+Do not delete ~/.bharatcode-rust-preview; it contains preview-only chats.
+
+Try a new chat in a scratch folder, then a harmless follow-up in an old
+chat, and reopen the preview to check both. Projects point to REAL folders:
+approved commands and edits affect real files. Older inline files and tool
+results come across when available. External file references are labels,
+not fetched. Active goals import paused. Review them before /goal resume.
+Past permissions, queued inputs and startup commands are not replayed.
+
+Account, Browse and Marketplace are in Settings > Preferences. You can
+also use /bharatcode. Switch accounts there, or close the preview and open
+Switch BharatCode account.cmd (Windows) or hold Option while opening the
+app (Mac). All accounts in this OS profile see the same local chats.
+
+Browse is optional. Pair a separate browser profile with the packaged
+Browse-Extension folder (Mac: Show Package Contents > Contents > Resources).
+Choose Pair, set the extension's relay to 127.0.0.1:19990, enter the code
+and click Check in the preview. Reopen the preview to enable its tools.
+Disable removes the tools on restart; disconnect in the extension to unpair.
+Marketplace changes also take effect on restart. Dictation sends recorded
+audio to BharatCode after Stop; Cancel discards it before sending.
+
+Use Export Logs for support and review the archive before sharing. Never
+send the preview profile, credentials, pairing codes or authorization links.

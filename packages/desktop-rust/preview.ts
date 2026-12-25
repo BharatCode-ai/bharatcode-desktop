@@ -1,13 +1,18 @@
 import path from "node:path"
 import { homedir } from "node:os"
+import { realpath, rm } from "node:fs/promises"
 import { desktop, persistent, privateRoot } from "./profile"
 import { isolated } from "./environment"
-import { createHash } from "node:crypto"
-import { mkdtemp, rename } from "node:fs/promises"
+import { pins, verifyDigest } from "./pins"
+declare const PREVIEW_WINDOW_DIGEST: string
+declare const PREVIEW_BROWSE_DIGEST: string
 
 // Start the system browser from the original user profile. Service HOME
 // and LOCALAPPDATA belong only to the isolated preview.
 function browser(message: unknown) {
+  if (message && typeof message === "object" && "membership" in message && message.membership === true) {
+    return open("https://bharatcode.ai/account#student-email-title")
+  }
   if (!message || typeof message !== "object" || !("authorize" in message) || typeof message.authorize !== "string")
     return
   const target = URL.parse(message.authorize)
@@ -22,47 +27,21 @@ function browser(message: unknown) {
     target.searchParams.get("redirect_uri") !== "http://127.0.0.1:27182/callback"
   )
     return
+  open(target.href)
+}
+function open(url: string) {
   const cmd =
     process.platform === "win32"
-      ? [path.join(process.env.SystemRoot!, "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", target.href]
-      : [process.platform === "darwin" ? "/usr/bin/open" : "xdg-open", target.href]
+      ? [path.join(process.env.SystemRoot!, "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url]
+      : [process.platform === "darwin" ? "/usr/bin/open" : "xdg-open", url]
   Bun.spawn(cmd, { cwd: homedir(), stdout: "ignore", stderr: "ignore" }).unref()
 }
 
-async function digest(file: string) {
-  const hash = createHash("sha256")
-  for await (const chunk of Bun.file(file).stream()) hash.update(chunk)
-  return hash.digest("hex")
-}
-
-// A portable Mac kit can also use the pinned, intact upstream app. Never
-// register its protocol, install its CLI or invoke Launch Services by app id.
-async function native(root: string) {
+function native() {
   const dir = path.dirname(process.execPath)
-  // The signed Mac launcher is a background app. The native window has
-  // its own nested bundle, icon, Dock entry and single-instance identity.
-  if (process.platform === "darwin" && dir.endsWith(".app/Contents/Helpers")) {
+  if (process.platform === "darwin")
     return path.join(dir, "BharatCode Rust Preview.app/Contents/MacOS/bharatcode-desktop")
-  }
-  const binary = path.join(dir, process.platform === "win32" ? "bharatcode-desktop.exe" : "bharatcode-desktop")
-  if (process.platform !== "darwin" || (await Bun.file(binary).exists())) return binary
-  const archive = path.join(dir, "opencode-desktop-mac-arm64.zip")
-  const app = path.join(root, "runtime-2.6.1", "OpenCode.app")
-  const executable = path.join(app, "Contents/MacOS/OpenCode")
-  if (!(await Bun.file(executable).exists())) {
-    if ((await digest(archive)) !== "c57c9782a9c0f821322e77701e46e04f411a01bfb9ab607aab8f4fd1df2f68d9")
-      throw new Error("Unsafe preview runtime archive")
-    const temp = await mkdtemp(path.join(root, "extract-"))
-    if (Bun.spawnSync(["/usr/bin/ditto", "-x", "-k", archive, temp]).exitCode !== 0)
-      throw new Error("Extract the whole preview archive.")
-    await rename(temp, path.dirname(app))
-  }
-  if (
-    (await digest(executable)) !== "5b4f3b095e18869cdc7874708077d4dd7f918db445fc98d696403d76f42b4228" ||
-    Bun.spawnSync(["/usr/bin/codesign", "--verify", "--deep", "--strict", app]).exitCode !== 0
-  )
-    throw new Error("Unsafe preview runtime signature")
-  return executable
+  return path.join(dir, "bharatcode-desktop.exe")
 }
 
 async function main() {
@@ -84,17 +63,44 @@ async function main() {
             : "preview"
   const interactive = mode === "preview" || mode === "switch"
   const parent = path.join(homedir(), ".bharatcode-rust-preview")
-  const root = mode === "check" ? await privateRoot(parent) : await persistent(desktop().database, parent)
-  const binary = interactive ? await native(root) : process.execPath
+  const binary = interactive ? native() : process.execPath
   if (!(await Bun.file(binary).exists())) throw new Error("Extract the whole preview archive.")
+  if (mode !== "logout") {
+    const dir = path.dirname(process.execPath)
+    if (process.platform === "win32")
+      await Promise.all([
+        verifyDigest(path.join(dir, "bharatcode-server.exe"), pins.windows.binary),
+        verifyDigest(path.join(dir, "bharatcode-desktop.exe"), PREVIEW_WINDOW_DIGEST),
+        verifyDigest(path.join(dir, "browse.exe"), PREVIEW_BROWSE_DIGEST),
+      ])
+    if (
+      process.platform === "darwin" &&
+      Bun.spawnSync(["/usr/bin/codesign", "--verify", "--deep", "--strict", path.resolve(dir, "../..")], {
+        stdout: "ignore",
+        stderr: "ignore",
+      }).exitCode !== 0
+    )
+      throw new Error("Unsafe preview runtime signature")
+  }
+  const root = mode === "check" ? await privateRoot(parent) : await persistent(desktop().database, parent)
   const child = Bun.spawn([process.execPath, "--service", binary, mode], {
     cwd: root,
-    env: isolated(root),
+    env: { ...isolated(root), ...(mode === "check" ? {} : { BHARATCODE_MIGRATION_SOURCE: desktop().database }) },
     ...(interactive ? { ipc: browser } : {}),
     stdout: "inherit",
     stderr: "inherit",
   })
-  process.exit(await child.exited)
+  const code = await child.exited
+  if (mode === "check") {
+    const scratch = process.platform === "win32" ? path.dirname(root) : root
+    if (
+      path.dirname(scratch) === (await realpath(parent)) &&
+      /^preview-[a-zA-Z0-9]{6}$/.test(path.basename(scratch)) &&
+      (await realpath(scratch)) === scratch
+    )
+      await rm(scratch, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+  }
+  process.exit(code)
 }
 
 try {
