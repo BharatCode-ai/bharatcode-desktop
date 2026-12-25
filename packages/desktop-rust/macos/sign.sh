@@ -50,7 +50,10 @@ identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Develop
 test -n "$identity"
 security find-identity -v -p codesigning | grep -F "$identity" >/dev/null
 sign=(codesign --force --timestamp --sign "$identity" --options runtime)
-"${sign[@]}" "$native"
+"${sign[@]}" --entitlements "$GITHUB_WORKSPACE/packages/desktop-rust/macos/Audio.plist" "$native"
+for bin in bharatcode-server browse; do
+  "${sign[@]}" --entitlements "$GITHUB_WORKSPACE/packages/desktop-rust/macos/Runtime.plist" --identifier "ai.bharatcode.desktop.preview.$bin" "$helper/$bin"
+done
 "${sign[@]}" --entitlements "$GITHUB_WORKSPACE/packages/desktop-rust/macos/Runtime.plist" --identifier ai.bharatcode.desktop.preview.runtime "$helper/BharatCode-Preview"
 "${sign[@]}" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"

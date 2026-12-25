@@ -14,7 +14,7 @@ env:
 jobs:
   preview:
     if: github.repository == 'BharatCode-ai/bharatcode-desktop' && contains(github.event.head_commit.message, '[mac-preview]')
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 25
     outputs:
       hash: ${{ steps.stage.outputs.hash }}
@@ -24,12 +24,13 @@ jobs:
           persist-credentials: false
       - name: Require unchanged Rust inputs
         run: |
-          test "$(git rev-parse HEAD:packages/desktop-rust/build.ts)" = 336482427e08474b179368f8898b19ffb462c381
-          test "$(git rev-parse HEAD:packages/desktop-rust/src)" = e0b7ade0ee31edea97277779ccf20cb7e3bc88a1
+          test "$(git rev-parse HEAD:packages/desktop-rust/build.ts)" = 431d2f9ca8aa602ab5eb1c7a73c04a138b1e22f2
+          test "$(git rev-parse HEAD:packages/desktop-rust/src)" = 5c4ef5cf2e1c505320909d24e617508bfd7f69b3
+          test "$(git rev-parse HEAD:packages/desktop-rust/native.ts)" = 9da11cbd2283bcdeda1284d88b98e78b8491f254
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           github-token: ${{ github.token }}
-          run-id: 51755591941
+          run-id: 51782445566
           name: native-macos-arm64
           path: ${{ runner.temp }}/native
       - uses: ./.github/actions/setup-bun
@@ -41,9 +42,10 @@ jobs:
         working-directory: packages/desktop-rust
         env:
           BC_PACKAGED_TEST: ${{ runner.temp }}/BharatCode Rust Preview.app/Contents/Helpers/BharatCode-Preview
+          BC_ENGINE_TEST: ${{ runner.temp }}/BharatCode Rust Preview.app/Contents/Helpers/bharatcode-server
           BC_NATIVE_TEST: ${{ runner.temp }}/BharatCode Rust Preview.app/Contents/Helpers/BharatCode Rust Preview.app/Contents/MacOS/bharatcode-desktop
         run: |
-          bun test bridge.test.ts profile.test.ts events.test.ts packaged-auth.test.ts
+          bun test engine.test.ts bridge.test.ts profile.test.ts events.test.ts packaged-auth.test.ts
           "$BC_PACKAGED_TEST" --check
       - name: Record tested bytes
         id: stage
@@ -60,7 +62,7 @@ jobs:
           retention-days: 1
   sign:
     needs: preview
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
