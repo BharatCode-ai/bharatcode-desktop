@@ -13,18 +13,22 @@ type Run = {
 
 // Display the same recovery advice for live events and re-opened messages.
 // The provider error may contain a stale plan description or an entire HTTP
-// response. Do not expose that payload in the Windows notification.
+// response. Do not expose that payload in a desktop notification.
 export function displayError(value: unknown) {
   if (!value || typeof value !== "object" || !("message" in value) || typeof value.message !== "string") return value
   const http = /^Provider request failed with HTTP (\d{3})\b/.exec(value.message)
   if (!http) return value
   const status = http[1]
+  const change =
+    process.platform === "darwin"
+      ? "To switch accounts, quit the preview and hold Option while opening it."
+      : "To switch accounts, close the preview and run BharatCode-Preview --switch-account."
   let message = "BharatCode request failed (HTTP " + status + "). Please try again."
   if (status === "402" && value.message.includes("subscription_required"))
-    message = MODEL_ACCESS_REQUIRED + " To switch, close the preview and run BharatCode-Preview --switch-account."
+    message = MODEL_ACCESS_REQUIRED + " " + change
   else if (status === "402" && value.message.includes("renewal_required"))
     message = "Your renewal needs attention. Complete it at https://bharatcode.ai/account before retrying."
-  else if (status === "401") message = "Sign in again. Close the preview and run BharatCode-Preview --switch-account."
+  else if (status === "401") message = "Sign in again. " + change
   else if (status === "403" && value.message.includes("model_not_in_plan"))
     message =
       "Your current plan does not include this model. Choose another model or check https://bharatcode.ai/account."
@@ -113,14 +117,28 @@ export function nativeEvents(
     const run = runs.get((event as CustomEvent<string>).detail)
     if (run) run.result = "interrupted"
   }
-  function stop() {
+  // Bun 1.3.14 can leave pipeTo waiting for the next SSE chunk on
+  // abort. Close the subscriber and cancel its pending read directly.
+  const source = response.body!.getReader()
+  let output: ReadableStreamDefaultController<Uint8Array>
+  function abort() {
+    if (closed) return
+    output.close()
+    stop(signal.reason)
+  }
+  function stop(reason?: unknown) {
+    if (closed) return
     closed = true
     clearTimeout(timer)
     interrupts.removeEventListener("interrupt", interrupted)
-    signal.removeEventListener("abort", stop)
+    signal.removeEventListener("abort", abort)
     runs.clear()
+    void source
+      .cancel(reason)
+      .finally(() => source.releaseLock())
+      .catch(() => {})
   }
-  function check(controller: TransformStreamDefaultController<Uint8Array>) {
+  function check() {
     if (closed || timer || !runs.size) return
     timer = setTimeout(async () => {
       const snapshot = Array.from(runs)
@@ -152,7 +170,7 @@ export function nativeEvents(
                 ? { reason: "user" }
                 : {}
           try {
-            controller.enqueue(encoder.encode(execution(kind, id, details)))
+            output.enqueue(encoder.encode(execution(kind, id, details)))
           } catch {
             stop()
             return
@@ -160,32 +178,47 @@ export function nativeEvents(
         }
       }
       timer = undefined
-      check(controller)
+      check()
     }, 500)
   }
-  const stream = new TransformStream<Uint8Array, Uint8Array>({
-    start() {
-      if (signal.aborted) return stop()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      output = controller
+      if (signal.aborted) return abort()
       interrupts.addEventListener("interrupt", interrupted)
-      signal.addEventListener("abort", stop, { once: true })
+      signal.addEventListener("abort", abort, { once: true })
     },
-    transform(chunk, controller) {
-      // The server emits one JSON data line per frame, interleaved with
-      // comments. Network chunks can split either UTF-8 or frame boundaries.
-      buffer += decoder.decode(chunk, { stream: true })
-      let end
-      while ((end = buffer.indexOf("\n\n")) !== -1) {
-        const raw = buffer.slice(0, end)
-        buffer = buffer.slice(end + 2)
-        const value = raw.startsWith("data: ") ? translate(JSON.parse(raw.slice(6))) : raw + "\n\n"
-        controller.enqueue(encoder.encode(value))
+    async pull() {
+      try {
+        while (!closed) {
+          const chunk = await source.read()
+          if (closed) return
+          if (chunk.done) {
+            output.close()
+            return stop()
+          }
+          // Wait for a full frame even if a network chunk ends within a
+          // UTF-8 character. The server emits one JSON data line per frame.
+          buffer += decoder.decode(chunk.value, { stream: true })
+          let end = buffer.indexOf("\n\n")
+          if (end === -1) continue
+          while (end !== -1) {
+            const raw = buffer.slice(0, end)
+            buffer = buffer.slice(end + 2)
+            const value = raw.startsWith("data: ") ? translate(JSON.parse(raw.slice(6))) : raw + "\n\n"
+            output.enqueue(encoder.encode(value))
+            end = buffer.indexOf("\n\n")
+          }
+          return check()
+        }
+      } catch (error) {
+        stop(error)
+        throw error
       }
-      check(controller)
     },
-    flush: stop,
+    cancel: stop,
   })
-  void response.body!.pipeTo(stream.writable, { signal }).catch(stop)
   const headers = new Headers(response.headers)
   headers.delete("content-length")
-  return new Response(stream.readable, { headers })
+  return new Response(stream, { headers })
 }

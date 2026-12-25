@@ -184,7 +184,7 @@ try {
   for (let i = 0; i < 60; i++) {
     const history = await request("/api/session/ses_newtest/message?limit=20")
     assert(!history.includes("obsolete pricing"))
-    if (history.includes("--switch-account")) break
+    if (history.includes(process.platform === "darwin" ? "hold Option" : "--switch-account")) break
     if (i === 59) throw new Error("Failed chat did not show recovery guidance")
     await Bun.sleep(200)
   }

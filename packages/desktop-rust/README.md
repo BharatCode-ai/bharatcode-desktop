@@ -6,6 +6,27 @@ the generated entry point retains the upstream allocators and calls our Rust lau
 guard before running the client. The server is the BharatCode 1.15.52 TypeScript
 server from this tree. No installed CLI, updater, or shared model service is used.
 
+## Apple Silicon preview
+
+On macOS 13 or later, extract the GitHub Actions artifact, then extract the
+inner ZIP on the Mac. Open **BharatCode Rust Preview.app** directly. There is
+no need to replace BharatCode in Applications or install a CLI. Complete the
+browser login if prompted. Close the preview and hold Option while opening it
+to choose a different account. The account must have coding access.
+
+Use the Mac's own history for the test. A first launch copies the stable
+profile; if you ran an earlier Rust preview, it reopens that copy. Windows
+history does not sync. Check a harmless prompt in a new chat, quit, reopen
+that chat, and ask a follow-up. Also check an imported chat and confirm the
+composer returns to Send. Do not remove the profile to troubleshoot a launch.
+
+`rust-preview-mac.yml` is branch-only and opt-in via `[mac-preview]` in
+the commit subject. It reuses a pinned native build when its Rust inputs match,
+tests the packaged login and native reads against disposable fixtures, then
+signs and notarizes the verified bundle in a clean job. Update the native run
+and hashes after a Rust source change or artifact expiry. Do not use the
+intermediate tarball as the test download. Neither job publishes a release.
+
 ## Portable preview
 
 See PREVIEW.txt for launch instructions. Build the native binary as below, then
@@ -75,8 +96,8 @@ They check callback state, PKCE, delayed OAuth completion, account switching,
 refresh, durable prompt retries, imported context and scratch chats. The local
 bridge translates legacy session events to Rune prompt, inbox and execution
 events. It observes coordinator activity until idle without resuming work;
-tests cover multi-step replies, split UTF-8, cancellation, early failure and
-subscription recovery text in history.
+tests cover multi-step replies, split UTF-8, idle reader cancellation, malformed
+events, early failure and platform-specific subscription recovery text in history.
 Do not sign in concurrently with the tests (port 27182). Native smoke asserts
 actual JSON requests, not visual fidelity. Before rollout: verify installed sign-in,
 token refresh and sign-out with a test account; resolve V2 settings, plugins, VCS

@@ -67,7 +67,33 @@ function fixture() {
   }
 }
 
-test("Windows stream: one busy cycle across tool steps; split UTF-8, inbox, part ordinals", async () => {
+test("idle streams release their upstream reader on abort, subscriber exit or invalid data", async () => {
+  for (const mode of ["aborted", "idle", "disconnect", "invalid"]) {
+    const abort = new AbortController()
+    if (mode === "aborted") abort.abort()
+    let cancelled = 0
+    const input = new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (mode === "invalid") controller.enqueue(new TextEncoder().encode("data: x\n\n"))
+      },
+      cancel() {
+        cancelled++
+      },
+    })
+    const events = nativeEvents(new Response(input), async () => ({}), abort.signal, new EventTarget())
+    const reader = events.body!.getReader()
+    const pending = reader.read()
+    if (mode === "idle") abort.abort()
+    if (mode === "disconnect") await reader.cancel()
+    if (mode === "invalid") await expect(pending).rejects.toThrow()
+    else expect((await pending).done).toBe(true)
+    await Bun.sleep(1)
+    expect(cancelled).toBe(1)
+    expect(input.locked).toBe(false)
+  }
+})
+
+test("desktop stream: one busy cycle across tool steps; split UTF-8, inbox, part ordinals", async () => {
   const f = fixture()
   try {
     f.active.add("chat")
@@ -119,7 +145,9 @@ test("failures before first step, rejected plan and Stop finish independent sess
     expect(done.length).toBe(3)
     expect(done.find((e) => e.data.sessionID === "stop")?.type).toBe("session.execution.interrupted")
     expect(done.find((e) => e.data.sessionID === "chat")?.data.error.message).toContain("No reply")
-    expect(done.find((e) => e.data.sessionID === "billing")?.data.error.message).toContain("--switch-account")
+    expect(done.find((e) => e.data.sessionID === "billing")?.data.error.message).toContain(
+      process.platform === "darwin" ? "hold Option" : "--switch-account",
+    )
     expect(JSON.stringify(f.events)).not.toContain("obsolete pricing")
   } finally {
     await f.close()
