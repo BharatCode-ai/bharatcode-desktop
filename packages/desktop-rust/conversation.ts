@@ -63,6 +63,9 @@ const mock = Bun.serve({
     if (route === "/auth/v1/oauth/userinfo") return Response.json({ sub: "user-test", email: "test@example.invalid" })
     if (route === "/api/model/v1/chat/completions") {
       turns.push(await req.text())
+      if (turns.at(-1)?.includes("test expired account")) {
+        return Response.json({ error: { code: "subscription_required", message: "obsolete pricing" } }, { status: 402 })
+      }
       const chunk = (content: string, finish_reason: string | null) =>
         "data: " +
         JSON.stringify({
@@ -104,7 +107,7 @@ assert.equal(refreshes, 1)
 const { url, listener, password } = await bridge()
 const headers = { authorization: "Basic " + btoa("opencode:" + password), "content-type": "application/json" }
 async function request(route: string, body?: object) {
-  const res = await fetch(url + "/api/session/ses_legacy/" + route, {
+  const res = await fetch(url + (route.startsWith("/") ? route : "/api/session/ses_legacy/" + route), {
     headers,
     method: body ? "POST" : "GET",
     body: JSON.stringify(body),
@@ -118,12 +121,13 @@ try {
   const events = await fetch(url + "/api/event", { headers, signal: controller.signal })
   assert.equal(events.status, 200)
   const stream = (async () => {
+    const decoder = new TextDecoder()
     let data = ""
     for await (const chunk of events.body!) {
-      data += new TextDecoder().decode(chunk)
-      if (data.includes("preview answer")) return true
+      data += decoder.decode(chunk, { stream: true })
+      if (data.includes('"session.execution.succeeded"')) return data
     }
-    return false
+    return ""
   })()
   await request("agent", { agent: "build" })
   await request("model", { model: { id: "test-model", providerID: "bharatcode" } })
@@ -138,11 +142,54 @@ try {
     await Bun.sleep(200)
   }
   const replies = turns.filter((t) => t.includes("continue this chat"))
-  assert(await Promise.race([stream, Bun.sleep(3000).then(() => false)]), "No reply on the native event stream")
+  const data = await Promise.race([stream, Bun.sleep(5000).then(() => "")])
+  assert(data, "No terminal event on the native event stream")
+  const frames = data
+    .split("\n\n")
+    .filter((x) => x.startsWith("data: "))
+    .map((x) => JSON.parse(x.slice(6)))
+  const types = frames.map((event) => event.type)
+  assert.equal(types.filter((type) => type === "session.execution.started").length, 1)
+  assert.equal(frames.find((event) => event.type === "session.prompted").data.text, prompt.text)
+  assert.equal(frames.find((event) => event.type === "session.text.delta").data.ordinal, 0)
+  assert(data.includes("preview answer"))
+  assert(!types.some((type) => type.startsWith("session.next.")))
   controller.abort()
   assert.equal(replies.length, 1)
   for (const text of ["historical question", "historical answer"]) assert(replies[0].includes(text))
-  console.log("OAuth, token rotation, prior context, deduplication and streamed reply OK")
+  const { directory } = JSON.parse(await request("/api/experimental/location/scratch", { directory: process.cwd() }))
+  assert.equal(path.dirname(directory), path.join(home, "opencode", "scratch"))
+  assert.deepEqual(JSON.parse(await request("/api/rpc/opencode.goal/get", {})), { output: null })
+  const next = JSON.parse(
+    await request("/api/session", {
+      id: "ses_newtest",
+      location: { directory },
+      agent: "build",
+      model: { id: "test-model", providerID: "bharatcode" },
+    }),
+  ).data
+  assert.equal(next.id, "ses_newtest")
+  await request("/api/session/ses_newtest/prompt", { id: "msg_newtest", text: "fresh question" })
+  for (let i = 0; i < 60; i++) {
+    const history = await request("/api/session/ses_newtest/message?limit=20")
+    if (history.includes("preview answer")) break
+    if (i === 59) throw new Error("No reply in fresh session")
+    await Bun.sleep(200)
+  }
+  const fresh = turns.filter((t) => t.includes("fresh question"))
+  assert.equal(fresh.length, 1)
+  assert(!fresh[0].includes("historical answer"))
+  assert.deepEqual(JSON.parse(await request("/api/session/ses_newtest/inbox")).data, [])
+  await request("/api/session/ses_newtest/prompt", { id: "msg_expired", text: "test expired account" })
+  for (let i = 0; i < 60; i++) {
+    const history = await request("/api/session/ses_newtest/message?limit=20")
+    assert(!history.includes("obsolete pricing"))
+    if (history.includes("--switch-account")) break
+    if (i === 59) throw new Error("Failed chat did not show recovery guidance")
+    await Bun.sleep(200)
+  }
+  assert.equal(turns.filter((t) => t.includes("test expired account")).length, 1)
+  console.log("OAuth, token rotation, prior context, deduplication, streamed reply and fresh scratch chat OK")
 } finally {
   await listener.stop(true)
   await mock.stop(true)

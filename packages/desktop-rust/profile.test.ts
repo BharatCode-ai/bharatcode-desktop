@@ -17,6 +17,21 @@ test("resolve only shipped Desktop profiles across platforms", () => {
   }
 })
 
+test("first launch accepts missing history but never replaces an invalid preview profile", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "bc-rust-empty-"))
+  try {
+    const missing = path.join(dir, "missing.db")
+    const root = await persistent(missing, path.join(dir, "new"))
+    expect(await persistent(missing, path.join(dir, "new"))).toBe(root)
+    const existing = path.join(dir, "desktop-v1")
+    await writeFile(existing, "do not replace")
+    await expect(persistent(missing, dir)).rejects.toThrow("Unsafe preview profile")
+    expect(await readFile(existing, "utf8")).toBe("do not replace")
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}, 30000)
+
 test("copy committed WAL state without touching source, OAuth store or previous preview", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "bc-rust-"))
   const file = path.join(dir, "bharatcode.db")
@@ -78,9 +93,9 @@ test("copy committed WAL state without touching source, OAuth store or previous 
     expect(await persistent(file, parent)).toBe(root)
     const next = new Database(profile, { readonly: true })
     try {
-      expect(next.query("SELECT model FROM session ORDER BY id").values()).toEqual([
-        [null],
-        ['{"providerID":"bharatcode","id":"current"}'],
+      expect(next.query<{ model: string | null }, []>("SELECT model FROM session ORDER BY id").all()).toEqual([
+        { model: null },
+        { model: '{"providerID":"bharatcode","id":"current"}' },
       ])
       expect(next.query("SELECT data FROM session_message WHERE id='m2'").values()).toEqual([["new answer"]])
     } finally {

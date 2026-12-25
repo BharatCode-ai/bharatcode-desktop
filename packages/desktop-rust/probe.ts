@@ -17,7 +17,9 @@ if (process.argv[2] === "--init") {
   process.exit(0)
 }
 const saved = await Effect.runPromise(
-  Effect.flatMap(auth.Service, (a) => a.get("bharatcode")).pipe(Effect.provide(auth.defaultLayer)),
+  Effect.flatMap(auth.Service, (a: import("../opencode/src/auth").Interface) => a.get("bharatcode")).pipe(
+    Effect.provide(auth.defaultLayer),
+  ),
 )
 assert(saved?.type === "oauth" && saved.access === "fixture-access")
 const { path: dbPath } = await import("../core/src/database/database")
@@ -42,6 +44,7 @@ try {
   assert.equal((await fetch(url + "/api/info", { headers: { ...headers, origin: "https://example.org" } })).status, 401)
   assert.equal((await fetch(url + "/auth", { headers })).status, 404)
   assert.equal((await fetch(url + "/api/session/ses_fixture", { headers, method: "DELETE" })).status, 403)
+  assert.equal((await fetch(url + "/api/experimental/location/scratch", { headers, method: "POST" })).status, 403)
   const projects = await (await fetch(url + "/api/project", { headers })).json()
   assert(projects.data.some((p: { id: string; worktree: string }) => p.id === "prj_fixture" && p.worktree === root))
   const worktrees = await (await fetch(url + "/api/worktree?projectID=prj_fixture", { headers })).json()

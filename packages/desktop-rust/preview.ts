@@ -5,6 +5,30 @@ import { isolated } from "./environment"
 import { createHash } from "node:crypto"
 import { mkdtemp, rename } from "node:fs/promises"
 
+// Start the system browser from the original Windows profile. The service's
+// isolated LOCALAPPDATA would create a separate Chrome profile beside its DB.
+function browser(message: unknown) {
+  if (!message || typeof message !== "object" || !("authorize" in message) || typeof message.authorize !== "string")
+    return
+  const target = URL.parse(message.authorize)
+  if (
+    !target ||
+    target.origin !== "https://auth.bharatcode.ai" ||
+    target.pathname !== "/auth/v1/oauth/authorize" ||
+    target.searchParams.get("code_challenge_method") !== "S256" ||
+    !target.searchParams.has("state") ||
+    target.username ||
+    target.password ||
+    target.searchParams.get("redirect_uri") !== "http://127.0.0.1:27182/callback"
+  )
+    return
+  const cmd =
+    process.platform === "win32"
+      ? [path.join(process.env.SystemRoot!, "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", target.href]
+      : [process.platform === "darwin" ? "/usr/bin/open" : "xdg-open", target.href]
+  Bun.spawn(cmd, { cwd: homedir(), stdout: "ignore", stderr: "ignore" }).unref()
+}
+
 async function digest(file: string) {
   const hash = createHash("sha256")
   for await (const chunk of Bun.file(file).stream()) hash.update(chunk)
@@ -43,14 +67,25 @@ async function main() {
     await import("./service")
     return
   }
-  const mode = arg === "--check" ? "check" : arg === "--logout" ? "logout" : arg === "--verify" ? "verify" : "preview"
+  const mode =
+    arg === "--check"
+      ? "check"
+      : arg === "--logout"
+        ? "logout"
+        : arg === "--verify"
+          ? "verify"
+          : arg === "--switch-account"
+            ? "switch"
+            : "preview"
+  const interactive = mode === "preview" || mode === "switch"
   const parent = path.join(homedir(), ".bharatcode-rust-preview")
   const root = mode === "check" ? await privateRoot(parent) : await persistent(desktop().database, parent)
-  const binary = mode === "preview" ? await native(root) : process.execPath
+  const binary = interactive ? await native(root) : process.execPath
   if (!(await Bun.file(binary).exists())) throw new Error("Extract the whole preview archive.")
   const child = Bun.spawn([process.execPath, "--service", binary, mode], {
     cwd: root,
     env: isolated(root),
+    ...(interactive ? { ipc: browser } : {}),
     stdout: "inherit",
     stderr: "inherit",
   })
@@ -60,6 +95,17 @@ async function main() {
 try {
   await main()
 } catch (error) {
+  if (
+    typeof error === "object" &&
+    error &&
+    "_tag" in error &&
+    error._tag === "AuthError" &&
+    "operation" in error &&
+    "reason" in error
+  ) {
+    console.error("Preview credential store:", error.operation, error.reason)
+    process.exit(1)
+  }
   const message = error instanceof Error ? error.message : ""
   console.error(
     /^(Unsafe preview|Cannot load BharatCode|Extract the whole|BharatCode sign-in|Account check unavailable|Could not open the preview)/.test(

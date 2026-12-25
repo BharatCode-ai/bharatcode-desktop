@@ -94,20 +94,27 @@ export function reconcile(database: string, models: Choice[]) {
   }
 }
 
+// Treat only a missing file as a first launch. Permission or disk errors
+// must not silently turn an existing profile into an empty one.
+function inspect(file: string) {
+  return lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+    return undefined
+  })
+}
+
 // Publish the entire profile only after a successful import. Never overwrite
 // preview conversations with a fresh copy on a later launch.
 export async function persistent(source: string, parent: string) {
   await mkdir(parent, { recursive: true, mode: 0o700 })
   if ((await lstat(parent)).isSymbolicLink()) throw new Error("Unsafe preview root")
   const root = path.join(await realpath(parent), "desktop-v1")
-  const stat = await lstat(root, { throwIfNoEntry: false })
+  const stat = await inspect(root)
   if (stat) {
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Unsafe preview profile")
     return root
   }
-  const staged = (await lstat(source, { throwIfNoEntry: false }))
-    ? (await snapshot(source, parent)).root
-    : await privateRoot(parent)
+  const staged = (await inspect(source)) ? (await snapshot(source, parent)).root : await privateRoot(parent)
   await rename(staged, root)
   return root
 }

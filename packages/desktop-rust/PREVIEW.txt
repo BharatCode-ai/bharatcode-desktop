@@ -16,6 +16,12 @@ First use copies this machine's stable Desktop database into
 No write-back or sync. Subsequent launches keep the preview's own messages
 and login. To sign out, close the app and run BharatCode-Preview.exe --logout
 on Windows or ./BharatCode-Preview --logout on Mac from this folder.
+To choose another BharatCode account, close the preview and double-click
+Switch BharatCode account.cmd (Windows), or run ./BharatCode-Preview
+--switch-account (Mac). Cancelling leaves the current login intact. Switching
+replaces the preview login after verification and keeps the same local chats.
+Only switch between your own accounts; the preview profile is not shared-user
+storage. A signed-in account still needs coding access to send messages.
 
 Use only the starter above. The Mac portable build includes the pinned
 OpenCode 2.6.1 Rust app; its window may say OpenCode. The bundled upstream

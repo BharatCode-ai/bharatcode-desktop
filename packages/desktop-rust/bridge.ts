@@ -1,7 +1,38 @@
-import { randomBytes, timingSafeEqual } from "node:crypto"
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
+import { lstat, mkdir, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { Database } from "bun:sqlite"
 import path from "node:path"
+import { displayError, nativeEvents } from "./events"
+
+// Rune identifies projectless chats by the final opencode/scratch/<uuid>
+// components. Never accept a destination from the client or write to stable.
+async function scratch() {
+  let directory = await realpath(path.dirname(process.env.OPENCODE_DB!))
+  for (const name of ["opencode", "scratch"]) {
+    directory = path.join(directory, name)
+    await mkdir(directory, { recursive: true, mode: 0o700 })
+    const stat = await lstat(directory)
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error("Unsafe preview scratch directory")
+  }
+  directory = path.join(directory, randomUUID())
+  await mkdir(directory, { mode: 0o700 })
+  return Response.json({ directory })
+}
+
+function inbox(sessionID: string) {
+  const db = new Database(process.env.OPENCODE_DB!, { readonly: true })
+  try {
+    const rows = db
+      .query(
+        "SELECT id, prompt, delivery FROM session_input WHERE session_id=? AND promoted_seq IS NULL ORDER BY admitted_seq",
+      )
+      .all(sessionID) as { id: string; prompt: string; delivery: string }[]
+    return rows.map(({ id, prompt, delivery }) => ({ id, type: "user", payload: JSON.parse(prompt), delivery }))
+  } finally {
+    db.close()
+  }
+}
 
 function projects(projectID?: string) {
   const db = new Database(process.env.OPENCODE_DB!, { readonly: true })
@@ -44,6 +75,12 @@ export async function bridge(historyOnly = false, observe?: (req: Request, res: 
     throw new Error("Preview database required")
   const { Default } = await import("../opencode/src/server/server")
   const { app } = Default()
+  const interrupts = new EventTarget()
+  async function active() {
+    const res = await app.request("/api/session/active")
+    if (!res.ok) throw new Error("Could not check running sessions")
+    return (await res.json()).data as Record<string, unknown>
+  }
   const password = randomBytes(32).toString("hex")
   const expected = Buffer.from("Basic " + Buffer.from("opencode:" + password).toString("base64"))
   async function route(req: Request, port: number) {
@@ -60,6 +97,10 @@ export async function bridge(historyOnly = false, observe?: (req: Request, res: 
     if (!url.pathname.startsWith("/api/")) return new Response(null, { status: 404 })
     if (historyOnly && req.method !== "GET") return new Response("Read-only history preview", { status: 403 })
     req.headers.delete("authorization")
+    if (req.method === "POST" && url.pathname === "/api/experimental/location/scratch") return scratch()
+    if (req.method === "POST" && url.pathname === "/api/rpc/opencode.goal/get") return Response.json({ output: null }) // No goal automation in this preview.
+    const queued = /^\/api\/session\/([^/]+)\/inbox$/.exec(url.pathname)
+    if (queued && req.method === "GET") return Response.json({ data: inbox(queued[1]) })
     if (req.method === "GET" && url.pathname === "/api/info") {
       const health = await app.request("/api/health")
       if (!health.ok) return new Response(null, { status: 503 })
@@ -76,7 +117,27 @@ export async function bridge(historyOnly = false, observe?: (req: Request, res: 
     if (!/^\/api\/(session|location|model|agent|command|provider|event|health)(\/|$)/.test(url.pathname)) {
       return Response.json({ message: "Not available in BharatCode Rust Preview" }, { status: 404 })
     }
+    const history = req.method === "GET" && /^\/api\/session\/[^/]+\/message$/.test(url.pathname)
+    // Read the local JSON before any transport encoding. Native clients
+    // advertise gzip; the in-process server response is not decoded by fetch.
+    if (history) req.headers.delete("accept-encoding")
     const response = await forward(req, url.pathname)
+    if (url.pathname === "/api/event" && req.method === "GET" && response.ok && response.body)
+      return nativeEvents(response, active, req.signal, interrupts)
+    if (history && response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
+      const body = await response.json()
+      if (Array.isArray(body.data)) {
+        for (const message of body.data) {
+          if (message.type === "assistant" && message.error) message.error = displayError(message.error)
+        }
+      }
+      const headers = new Headers(response.headers)
+      headers.delete("content-length")
+      return Response.json(body, { headers, status: response.status })
+    }
+    const cancel = /^\/api\/session\/([^/]+)\/interrupt$/.exec(url.pathname)
+    if (cancel && req.method === "POST" && response.ok)
+      interrupts.dispatchEvent(new CustomEvent("interrupt", { detail: cancel[1] }))
     if (response.headers.get("content-type")?.startsWith("text/html")) {
       await response.body?.cancel()
       return new Response(null, { status: 404 })

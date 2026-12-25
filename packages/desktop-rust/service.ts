@@ -9,7 +9,7 @@ const root = process.cwd()
 if (
   !binary ||
   !path.isAbsolute(binary) ||
-  !["history", "blank", "preview", "check", "verify", "logout"].includes(mode) ||
+  !["history", "blank", "preview", "switch", "check", "verify", "logout"].includes(mode) ||
   process.env.OPENCODE_DB !== path.join(root, "bharatcode.db") ||
   process.env.RUNE_DIRS_ROOT !== path.join(root, "rune")
 )
@@ -28,9 +28,20 @@ if (mode !== "history" && mode !== "blank") {
     await AppRuntime.runPromise(BharatCodeAccount.use.logout())
     process.exit(0)
   }
-  if (mode === "preview") {
+  if (mode === "preview" || mode === "switch") {
     const { signIn } = await import("./signin")
-    await signIn()
+    try {
+      await signIn(undefined, mode === "switch")
+    } catch (error) {
+      // Keep callback URLs, identity, tokens and provider responses out of logs.
+      if (error && typeof error === "object" && "_tag" in error) {
+        if (error._tag === "BharatCodeOAuthError" && "reason" in error)
+          console.error("Preview authorization failed:", error.reason)
+        if (error._tag === "BharatCodeServiceError" && "status" in error)
+          console.error("Preview account verification failed: HTTP", error.status)
+      }
+      throw error
+    }
   }
 }
 const { listener, password, url } = await bridge(mode === "history" || mode === "verify")
@@ -41,7 +52,7 @@ async function run() {
       signal: AbortSignal.timeout(30000),
     })
     if (!ready.ok) throw new Error("Could not open the preview database")
-    if (mode === "check" || mode === "preview" || mode === "verify") {
+    if (mode === "check" || mode === "preview" || mode === "switch" || mode === "verify") {
       const res = await fetch(url + "/api/model", {
         headers: { authorization: "Basic " + btoa("opencode:" + password) },
         signal: AbortSignal.timeout(30000),

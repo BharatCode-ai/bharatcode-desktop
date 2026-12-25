@@ -1,0 +1,10 @@
+{
+  "extends": "../opencode/tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "typeRoots": ["../opencode/node_modules/@types"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "skipLibCheck": true
+  },
+  "include": ["./*.ts", "../opencode/src/**/*.d.ts"]
+}
