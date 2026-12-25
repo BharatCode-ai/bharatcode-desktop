@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, copyFile } from "node:fs/promises"
 import path from "node:path"
+import { nativeOverlay } from "./native"
 
 const revision = "a16cfc2336b4e7a1f9ce2f0f9b218eb35c22a222"
 const base = path.resolve(
@@ -34,6 +35,7 @@ const archive = path.join(stage, "desktop.tar")
 await run([...git, "archive", "--format=tar", "--output=" + archive, revision, "packages/desktop", "LICENSE"])
 await run(["tar", "-xf", archive], stage)
 const cwd = path.join(stage, "packages/desktop")
+await nativeOverlay(cwd)
 const source = path.join(cwd, "apps/desktop/src")
 const dir = path.join(source, "bin/bharatcode-desktop")
 await mkdir(dir, { recursive: true })
@@ -54,6 +56,8 @@ if (!process.argv.includes("--stage-only")) {
       "build",
       "--locked",
       "--no-default-features",
+      "--features",
+      "office",
       "-p",
       "opencode-desktop",
       "--bin",

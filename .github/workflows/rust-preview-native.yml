@@ -5,15 +5,18 @@ on:
     paths:
       - .github/workflows/rust-preview-native.yml
       - packages/desktop-rust/build.ts
+      - packages/desktop-rust/native.ts
       - packages/desktop-rust/src/**
 permissions:
   contents: read
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 jobs:
   native:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
@@ -26,7 +29,8 @@ jobs:
           cd "$RUNNER_TEMP/native"
           cp src-*/LICENSE LICENSE
           tar czf "$RUNNER_TEMP/native.tgz" LICENSE -C target/debug bharatcode-desktop
-      - uses: actions/upload-artifact@v4
+          shasum -a 256 "$RUNNER_TEMP/native.tgz" target/debug/bharatcode-desktop
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-macos-arm64
           path: ${{ runner.temp }}/native.tgz
