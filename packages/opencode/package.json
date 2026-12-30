@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "version": "1.15.52",
+  "version": "1.15.53",
   "name": "bharatcode",
   "type": "module",
   "license": "MIT",
