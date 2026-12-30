@@ -792,6 +792,31 @@ noLLMServer.instance.skip(
   { config: cfg },
 )
 
+it.instance("BharatCode runs the foreground tool chain before generating a title", () =>
+  Effect.gen(function* () {
+    const { llm } = yield* useServerConfig((url) => ({
+      provider: { bharatcode: { ...providerCfg(url).provider.test, id: "bharatcode" } },
+      model: "bharatcode/test-model",
+    }))
+    const prompt = yield* SessionPrompt.Service
+    const sessions = yield* Session.Service
+    const session = yield* sessions.create({ permission: [{ permission: "*", pattern: "*", action: "allow" }] })
+    yield* llm.tool("glob", { pattern: "*.txt" })
+    yield* llm.text("foreground answer")
+    const result = yield* prompt.prompt({
+      sessionID: session.id,
+      agent: "build",
+      model: { ...ref, providerID: ProviderV2.ID.make("bharatcode") },
+      parts: [{ type: "text", text: "Find text files" }],
+    })
+    expect(result.parts.some((part) => part.type === "text" && part.text === "foreground answer")).toBe(true)
+    yield* awaitWithTimeout(llm.wait(3), "title should follow the reply", "4 seconds")
+    expect(
+      (yield* llm.hits).map((hit) => JSON.stringify(hit.body).includes("Generate a title for this conversation")),
+    ).toEqual([false, false, true])
+  }),
+)
+
 it.instance("static loop returns assistant text through local provider", () =>
   Effect.gen(function* () {
     const { llm } = yield* useServerConfig(providerCfg)

@@ -5,6 +5,7 @@ import { SessionV1 } from "@opencode-ai/core/v1/session"
 import os from "os"
 import { SessionID, MessageID, PartID } from "./schema"
 import { MessageV2 } from "./message-v2"
+import { turnKind } from "@/bharatcode/turn"
 import { SessionRevert } from "./revert"
 import { Session } from "./session"
 import { Agent } from "../agent/agent"
@@ -251,6 +252,10 @@ const layer = Layer.effect(
         .map((line) => line.trim())
         .find((line) => line.length > 0)
       if (!cleaned) return
+      if (input.providerID === "bharatcode") {
+        const latest = yield* sessions.get(input.session.id).pipe(Effect.option)
+        if (latest._tag === "None" || !Session.isDefaultTitle(latest.value.title)) return
+      }
       const t = cleaned.length > 100 ? cleaned.substring(0, 97) + "..." : cleaned
       yield* sessions
         .setTitle({ sessionID: input.session.id, title: t })
@@ -1258,6 +1263,7 @@ const layer = Layer.effect(
         const ctx = yield* InstanceState.context
         let structured: unknown
         let step = 0
+        let pendingTitle: ReturnType<typeof title> | undefined
 
         while (true) {
           const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
@@ -1327,13 +1333,17 @@ const layer = Layer.effect(
           }
 
           step++
-          if (step === 1)
-            yield* title({
+          if (step === 1 && !session.parentID && Session.isDefaultTitle(session.title)) {
+            const job = title({
               session,
               modelID: lastUser.model.modelID,
               providerID: lastUser.model.providerID,
               history: msgs,
-            }).pipe(Effect.ignore, Effect.forkIn(scope))
+            })
+            // A title must not consume the account's first inference start.
+            if (lastUser.model.providerID === "bharatcode") pendingTitle = job
+            else yield* job.pipe(Effect.ignore, Effect.forkIn(scope))
+          }
 
           const model = yield* getModel(lastUser.model.providerID, lastUser.model.modelID, sessionID)
           const task = tasks.pop()
@@ -1472,6 +1482,13 @@ const layer = Layer.effect(
               permission: session.permission,
               sessionID,
               parentSessionID: session.parentID,
+              turn: turnKind({
+                step,
+                userID: lastUser.id,
+                assistantParent: lastAssistant?.parentID,
+                hasToolCalls,
+                parts: lastUserMsg?.info.id === lastUser.id ? lastUserMsg.parts : undefined,
+              }),
               system,
               messages: [
                 ...modelMsgs,
@@ -1545,6 +1562,7 @@ const layer = Layer.effect(
           continue
         }
 
+        if (pendingTitle) yield* pendingTitle.pipe(Effect.ignore, Effect.forkIn(scope))
         yield* compaction.prune({ sessionID }).pipe(Effect.ignore, Effect.forkIn(scope))
         return yield* lastAssistant(sessionID)
       },

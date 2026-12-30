@@ -29,6 +29,7 @@ import * as OtelTracer from "@effect/opentelemetry/Tracer"
 import { LLMAISDK } from "./llm/ai-sdk"
 import { LLMNativeRuntime } from "./llm/native-runtime"
 import { LLMRequestPrep } from "./llm/request"
+import { turnHeaders } from "@/bharatcode/turn"
 
 export const OUTPUT_TOKEN_MAX = ProviderTransform.OUTPUT_TOKEN_MAX
 
@@ -42,6 +43,7 @@ export type StreamInput = {
   system: string[]
   messages: ModelMessage[]
   small?: boolean
+  turn?: "send" | "tool"
   tools: Record<string, Tool>
   retries?: number
   toolChoice?: "auto" | "required" | "none"
@@ -111,6 +113,7 @@ const live: Layer.Layer<
         flags,
         isWorkflow,
       })
+      Object.assign(prepared.headers, turnHeaders(input, item))
 
       // Wire up toolExecutor for DWS workflow models so that tool calls
       // from the workflow service are executed via opencode's tool system
